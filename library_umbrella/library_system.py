@@ -90,5 +90,12 @@ class LibraryUmbrellaSystem:
     def get_inventory_issues(self) -> list:
         return self.exception_service.get_inventory_issues()
 
-    def reconcile_inventory(self, inventory_id: str) -> InventoryRecord:
-        return self.exception_service.reconcile_inventory(inventory_id)
+    def reconcile_inventory(
+        self,
+        inventory_id: str,
+        register_new_umbrellas: bool = False,
+        handle_code_map: dict = None,
+    ) -> InventoryRecord:
+        return self.exception_service.reconcile_inventory(
+            inventory_id, register_new_umbrellas, handle_code_map
+        )

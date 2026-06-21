@@ -126,9 +126,13 @@ class ExceptionService:
         if not station:
             raise ValueError(f"Station {station_id} not found")
 
-        expected_umbrellas = self._umbrella_service.list_umbrellas(
+        all_station_umbrellas = self._umbrella_service.list_umbrellas(
             station_id=station_id
         )
+        expected_umbrellas = [
+            u for u in all_station_umbrellas
+            if u.status != UmbrellaStatus.BORROWED
+        ]
         expected_ids = [u.umbrella_id for u in expected_umbrellas]
 
         actual_set = set(actual_umbrella_ids)
@@ -167,12 +171,32 @@ class ExceptionService:
                 umb = self._umbrella_service.get_umbrella(umb_id)
                 if umb:
                     missing_umbrellas.append(umb)
+                else:
+                    missing_umbrellas.append(Umbrella(
+                        umbrella_id=umb_id,
+                        handle_code="UNKNOWN",
+                        station_id=record.station_id,
+                        home_station_id=record.station_id,
+                        status=UmbrellaStatus.LOST,
+                        damaged_description=None,
+                        last_check_time=datetime.now(),
+                    ))
 
             extra_umbrellas = []
             for umb_id in record.extra_umbrella_ids:
                 umb = self._umbrella_service.get_umbrella(umb_id)
                 if umb:
                     extra_umbrellas.append(umb)
+                else:
+                    extra_umbrellas.append(Umbrella(
+                        umbrella_id=umb_id,
+                        handle_code="UNREGISTERED",
+                        station_id=record.station_id,
+                        home_station_id=record.station_id,
+                        status=UmbrellaStatus.AVAILABLE,
+                        damaged_description="系统中未注册的雨伞，需人工核查",
+                        last_check_time=datetime.now(),
+                    ))
 
             issues.append(
                 InventoryIssueItem(
@@ -197,10 +221,17 @@ class ExceptionService:
         records.sort(key=lambda r: r.inventory_time, reverse=True)
         return records
 
-    def reconcile_inventory(self, inventory_id: str) -> InventoryRecord:
+    def reconcile_inventory(
+        self,
+        inventory_id: str,
+        register_new_umbrellas: bool = False,
+        handle_code_map: Optional[Dict[str, str]] = None,
+    ) -> InventoryRecord:
         record = self.get_inventory_record(inventory_id)
         if not record:
             raise ValueError(f"Inventory record {inventory_id} not found")
+
+        handle_code_map = handle_code_map or {}
 
         for umb_id in record.extra_umbrella_ids:
             umbrella = self._umbrella_service.get_umbrella(umb_id)
@@ -208,6 +239,22 @@ class ExceptionService:
                 self._umbrella_service.update_umbrella_station(
                     umb_id, record.station_id
                 )
+            elif register_new_umbrellas:
+                handle_code = handle_code_map.get(umb_id, f"AUTO-{umb_id}")
+                self._umbrella_service.add_umbrella(
+                    umbrella_id=umb_id,
+                    handle_code=handle_code,
+                    station_id=record.station_id,
+                    home_station_id=record.station_id,
+                )
+
+        for umb_id in record.missing_umbrella_ids:
+            umbrella = self._umbrella_service.get_umbrella(umb_id)
+            if umbrella and umbrella.status != UmbrellaStatus.BORROWED:
+                if umbrella.status == UmbrellaStatus.AVAILABLE:
+                    self._umbrella_service.update_umbrella_status(
+                        umb_id, UmbrellaStatus.LOST, "清点时发现缺失"
+                    )
 
         record.is_reconciled = True
         return record

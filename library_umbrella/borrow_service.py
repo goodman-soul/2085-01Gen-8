@@ -116,6 +116,7 @@ class BorrowService:
 
         if is_damaged:
             record.status = BorrowStatus.DAMAGED_RETURN
+            self._umbrella_service.update_umbrella_station(umbrella_id, return_station_id)
             self._umbrella_service.check_damage(umbrella_id, True, damage_description)
             self._deposit_service.deduct_deposit(
                 record.reader_id, record.frozen_deposit, from_frozen=True
